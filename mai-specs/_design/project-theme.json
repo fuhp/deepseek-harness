@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "generatedBy": "my-render-design-html",
+  "mode": "detected",
+  "brandName": "DeepSeek Harness",
+  "logoPath": null,
+  "defaultLayout": "pipeline",
+  "sources": [
+    "packages/client/ui-theme/src/styles/base.css"
+  ]
+}

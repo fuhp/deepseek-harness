@@ -1,0 +1,49 @@
+{
+  "name": "dsh-mail-163-reminder",
+  "version": "0.1.2",
+  "description": "DSH plugin that checks a 163 mailbox on a recurring schedule and reports new mail to a conversation.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "cordis.patch.yml",
+    "locale/*.json"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-0 <0.4.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "prepare": "tsdown",
+    "build": "tsdown",
+    "clean": "rimraf lib",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "imapflow": "^1.0.171"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=1.0.0 <5.0.0",
+    "@deepseek-ai/dsh-schedule": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/schemastery": ">=3.0.0 <4.0.0"
+  },
+  "devDependencies": {
+    "tsdown": "^0.12.0",
+    "typescript": "^5.9.0",
+    "rimraf": "^6.0.0"
+  }
+}

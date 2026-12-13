@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "163 mail reminder",
+    "description": "Checks a 163 mailbox on a recurring schedule and reports new mail to a conversation."
+  }
+}

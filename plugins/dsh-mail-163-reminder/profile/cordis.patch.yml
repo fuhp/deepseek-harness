@@ -1,0 +1,8 @@
+# Sample profile patch — placeholders only. Put real credentials in your
+# $DSH_HOME/profiles/<name>/cordis.patch.yml (never commit secrets here).
+- id: mail-163-reminder
+  config:
+    email: you@163.com
+    authCode: your-163-authorization-code
+    intervalSeconds: 3600
+    enabled: false

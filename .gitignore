@@ -58,6 +58,16 @@ native/system/test/bin/
 /Heap.*.heapsnapshot
 /report.*.json
 
+# Personal / third-party plugin checkouts under plugins/ (Feature 997+).
+/plugins/**/node_modules/
+/plugins/**/.env
+/plugins/**/*.local.yml
+/plugins/**/cordis.patch.local.yml
+# Keep the mail-163 plugin runtime bundle trackable despite the global `lib/` rule (code review P1-1).
+!/plugins/dsh-mail-163-reminder/lib/
+!/plugins/dsh-mail-163-reminder/lib/**
+# Local tooling used for smoke (pnpm binary, store, XDG) — not part of the product tree.
+/.tools/
 # <!-- my-ai-infra:start -->
 /.agents/.generated/
 /.my-ai-infra/

@@ -1,0 +1,13 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: false
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      dsh-mail-163-reminder:
+        specifier: link:/Users/justin/Documents/github/dsh-mail-163-reminder
+        version: link:..

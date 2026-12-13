@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>接入 163 邮箱提醒插件 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="pipeline">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>DeepSeek Harness · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航"></nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">接入 163 邮箱提醒插件</h1>
+          <p class="hero-lead">将上游 DSH bundle vendor 到 <code>plugins/</code>，适配 0.3.x 引擎后经 profile 安装；复用 Schedule 投递与 IMAP 工具，凭据留在本地。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 480 200" role="img" aria-label="Vendor 插件经 profile 进入 Host，Schedule 驱动会话调用 IMAP 工具">
+              <rect x="16" y="70" width="100" height="56" rx="10" fill="var(--doc-brand-soft)" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="66" y="102" text-anchor="middle" fill="var(--doc-text)" font-size="13">plugins/</text>
+              <path d="M116 98 H156" stroke="var(--doc-brand)" stroke-width="2" marker-end="url(#arrow)"/>
+              <rect x="156" y="70" width="100" height="56" rx="10" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="2"/>
+              <text x="206" y="102" text-anchor="middle" fill="var(--doc-text)" font-size="13">profile</text>
+              <path d="M256 98 H296" stroke="var(--doc-brand)" stroke-width="2"/>
+              <rect x="296" y="24" width="110" height="48" rx="10" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="2"/>
+              <text x="351" y="52" text-anchor="middle" fill="var(--doc-text)" font-size="12">schedule</text>
+              <rect x="296" y="124" width="110" height="48" rx="10" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="2"/>
+              <text x="351" y="152" text-anchor="middle" fill="var(--doc-text)" font-size="12">check_163_mail</text>
+              <path d="M406 48 H444 V148 H406" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <rect x="360" y="78" width="100" height="40" rx="10" fill="var(--doc-brand)" opacity="0.15" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="410" y="102" text-anchor="middle" fill="var(--doc-text)" font-size="12">Session</text>
+              <defs>
+                <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L6,3 L0,6 Z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+            </svg>
+          </div>
+          <figcaption>Vendor → profile → Host Schedule / 工具 → 会话</figcaption>
+        </figure>
+      </section>
+      <div class="sections-flow">
+        <section aria-labelledby="sec-arch">
+          <h2 id="sec-arch"><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <p>复用上游插件与 Host <code>ctx.schedule</code>/<code>ctx.tools</code>；不进 <code>packages/</code>；必改 <code>engines.dsh</code> 以适配本 fork 0.3.x；凭据不入库。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模块边界与主依赖</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  P[plugins/dsh-mail-163-reminder] -->|dsh plugin add| B[profile bundles]
+  B --> T[check_163_mail]
+  B --> S[ctx.schedule]
+  S -->|CHECK_PROMPT| Sess[Session/Agent]
+  Sess --> T
+  T --> I[imap.163.com]
+  T --> Sess</pre></details>
+          </figure>
+        </section>
+
+        <section aria-labelledby="sec-data">
+          <h2 id="sec-data"><span data-icon="database" aria-hidden="true"></span>数据结构</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>结构</th><th>关键字段</th><th>约束</th></tr></thead>
+              <tbody>
+                <tr><td>Config</td><td>email, authCode, intervalSeconds, enabled, targetSessionId?</td><td>启用默认 false；间隔运行时 ≥60</td></tr>
+                <tr><td>remindedUids</td><td>Set&lt;string&gt;</td><td>进程内；unload 清空</td></tr>
+                <tr><td>Schedule 任务</td><td>title 前缀 dsh-mail-163-reminder:</td><td>every + session/new_once</td></tr>
+                <tr><td>工具结果</td><td>ok / no_new / error</td><td>error.message 已脱敏</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section aria-labelledby="sec-flow">
+          <h2 id="sec-flow"><span data-icon="flow" aria-hidden="true"></span>数据流程</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>启用后的查收与失败路径</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+  participant U as User
+  participant H as Host/Plugin
+  participant S as Schedule
+  participant A as Agent
+  participant M as IMAP
+  U->>H: enabled true + config
+  H->>H: register tool
+  H->>S: ensureTask every
+  S->>A: deliver CHECK_PROMPT
+  A->>H: check_163_mail
+  H->>M: SEARCH unseen
+  alt new mail
+    M-->>H: envelopes
+    H-->>A: status ok + mails
+  else error
+    M-->>H: failure
+    H-->>A: status error redacted
+  end</pre></details>
+          </figure>
+        </section>
+
+        <section aria-labelledby="sec-mod">
+          <h2 id="sec-mod"><span data-icon="module" aria-hidden="true"></span>模块与变更</h2>
+          <pre class="language-diff"><code>+ plugins/dsh-mail-163-reminder/**  vendor 上游 bundle
+! plugins/.../package.json          调整 engines.dsh / peers 至 0.3.x
+! plugins/.../README.md             本 fork 安装与凭据约定
+! .gitignore                        忽略 plugins/**/node_modules 与本地密钥
+</code></pre>
+          <div class="gap-note">方案待补齐：实施时用本机 <code>dsh --version</code> 钉死最终 engines 区间字符串。</div>
+        </section>
+
+        <section aria-labelledby="sec-code">
+          <h2 id="sec-code"><span data-icon="code" aria-hidden="true"></span>核心代码（拟议 / 现有）</h2>
+          <p>保持 <code>ensureTask</code> 幂等创建、<code>cleanupTasks</code> 按前缀删除、<code>redact</code> 脱敏。拟议仅收紧/放宽 <code>package.json</code> 引擎以通过安装准入。</p>
+          <pre><code class="language-ts">// 拟议：engines 适配本 fork（示意，非已合并）
+{
+  "engines": { "dsh": "&gt;=0.3.0-0 &lt;0.4.0" }
+}</code></pre>
+        </section>
+
+        <section aria-labelledby="sec-sum">
+          <h2 id="sec-sum"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>MVP 是 vendor + 0.3 引擎适配 + 个人 profile 安装与人工冒烟；不重写 IMAP/Schedule，不引入密钥中心或官方默认启用。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

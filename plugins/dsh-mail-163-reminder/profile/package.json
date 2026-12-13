@@ -1,0 +1,16 @@
+{
+  "name": "dsh-profile-imap-info",
+  "private": true,
+  "dependencies": {
+    "dsh-mail-163-reminder": "link:/Users/justin/Documents/github/dsh-mail-163-reminder"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "dsh-mail-163-reminder"
+      ]
+    }
+  }
+}

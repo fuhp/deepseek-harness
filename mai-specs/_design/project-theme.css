@@ -1,0 +1,34 @@
+/* Bridged from packages/client/ui-theme/src/styles/base.css (fonts/radii sampled). */
+:root,
+[data-theme="light"] {
+  --doc-brand: #1a6bff;
+  --doc-brand-strong: #0f4fd6;
+  --doc-brand-soft: #e8f0ff;
+  --doc-bg: #f7f8fa;
+  --doc-surface: #ffffff;
+  --doc-surface-muted: #f0f2f5;
+  --doc-text: #1f2329;
+  --doc-text-secondary: #646a73;
+  --doc-border: #e5e6eb;
+  --doc-border-strong: #c9cdd4;
+  --doc-success: #2a9b6c;
+  --doc-danger: #d14343;
+  --doc-radius: 12px;
+  --doc-radius-sm: 8px;
+  --doc-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --doc-font-mono: 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, Menlo, monospace;
+}
+
+[data-theme="dark"] {
+  --doc-brand: #6b9fff;
+  --doc-brand-strong: #9bbcff;
+  --doc-brand-soft: #1a2740;
+  --doc-bg: #0f1115;
+  --doc-surface: #171a21;
+  --doc-surface-muted: #1e232c;
+  --doc-text: #e8eaed;
+  --doc-text-secondary: #9aa0a6;
+  --doc-border: #2a303a;
+  --doc-border-strong: #3c4450;
+}
