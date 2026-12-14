@@ -37,7 +37,7 @@ Schema still requires `email` / `authCode` even when `enabled: false` — use pl
 | `authCode` | yes | — | 163 IMAP authorization code (not the login password) |
 | `intervalSeconds` | no | 3600 | Minimum 60 (plugin clamp + Host schedule) |
 | `enabled` | no | false | Must be `true` to register the tool and ensure the task |
-| `targetSessionId` | no | — | Existing session id; omit to let schedule use `new_once` |
+| `targetSessionId` | no | — | Existing session id. Omit and the task target is `new_once`. The Web Host in this fork cannot create sessions, so `ensureTask` fails and the task is not stored until this field names an existing session. |
 
 Changing `intervalSeconds` (or target) does **not** update an already-created task with the same title. Delete that task (or change the title in code) and reload so `ensureTask` can recreate it.
 
@@ -53,7 +53,8 @@ From the repository root (after a local build):
 
 ```sh
 cd plugins/dsh-mail-163-reminder
-npm install --legacy-peer-deps
+npm ci --ignore-scripts --legacy-peer-deps --registry https://registry.npmjs.org
+npm test
 npm run build
 
 # personal / demo profile only — not a shipped default profile
@@ -73,6 +74,7 @@ Then set `enabled: true` and real credentials in that profile’s `cordis.patch.
 ## Known limitations
 
 - Reminded UIDs are in memory only; after a process restart the first successful check may report currently unread mail again.
+- One enabled process per `DSH_HOME`. Schedule storage is shared, cleanup deletes every prefixed task, and UID memory does not cross processes.
 - Only 163 mailbox is supported.
 - `check_163_mail` is visible to agents in presets that include this plugin — constrain the preset (see checklist above).
 

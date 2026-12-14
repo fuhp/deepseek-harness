@@ -8,6 +8,61 @@ DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的�
 
 文档：[https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
 
+## 本 fork
+
+本检出是 [fuhp/deepseek-harness](https://github.com/fuhp/deepseek-harness) 的 `master` 分支。Feature 规格在 [mai-specs/](mai-specs/README.md)。需求编号索引是 [mai-specs/ROADMAP.md](mai-specs/ROADMAP.md)。
+
+### 163 邮件提醒（Feature 997）
+
+`dsh-mail-163-reminder` 按周期通过 IMAP（`imap.163.com:993`）查收一个 163 邮箱，并在一个已有会话中报告新邮件。代码在 [plugins/dsh-mail-163-reminder/](plugins/dsh-mail-163-reminder/)。配置与限制以 [plugins/dsh-mail-163-reminder/README.md](plugins/dsh-mail-163-reminder/README.md) 为准。
+
+支持的版本：分支 `master`；Node.js `^24.22.3 || >=26.13.1`（根 `engines`）；DSH `>=0.3.0-0 <0.4.0`（插件 `engines.dsh`）。本树是 DSH `0.3.0-rc.1`。用本检出的 `pnpm dsh` 启动。每个 `DSH_HOME` 只运行一个已启用进程：调度存储是共用的，UID 去重只在该进程内。
+
+从干净克隆安装、构建、测试、启用、启动并验证：
+
+```sh
+git clone https://github.com/fuhp/deepseek-harness.git
+cd deepseek-harness
+git checkout master
+pnpm install
+pnpm run build:artifacts
+cd plugins/dsh-mail-163-reminder
+npm ci --ignore-scripts --legacy-peer-deps --registry https://registry.npmjs.org
+npm test
+npm run build
+cd ../..
+DSH_HOME="$HOME/.dsh" pnpm dsh plugin --profile <profile> add "$PWD/plugins/dsh-mail-163-reminder"
+```
+
+邮箱只写在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`。`targetSessionId` 必须是已有会话。`enabled: true` 才开始查收。不要提交该文件。
+
+```yaml
+- insert:
+    - id: mail-163-reminder
+      name: dsh-mail-163-reminder
+      config:
+        email: "you@163.com"
+        authCode: "your-163-authorization-code"
+        intervalSeconds: 3600
+        enabled: true
+        targetSessionId: "<existing-session-id>"
+```
+
+```sh
+DSH_HOME="$HOME/.dsh" pnpm dsh --profile <profile> --no-open
+python3 -c 'import pathlib; text=pathlib.Path.home().joinpath(".dsh/storages/schedule.json").read_text(); assert "dsh-mail-163-reminder:" in text; print("schedule task stored")'
+```
+
+`npm test` 用假邮箱和 apply 链路覆盖，不需要真实授权码。Feature 997 的过程文档：
+
+| 阶段 | 路径 |
+| --- | --- |
+| 简报与上下文 | [mai-specs/997-mail-163-reminder/BRIEF.md](mai-specs/997-mail-163-reminder/BRIEF.md) |
+| 产品规格 | [mai-specs/997-mail-163-reminder/spec/PRD.md](mai-specs/997-mail-163-reminder/spec/PRD.md) |
+| 技术方案 | [mai-specs/997-mail-163-reminder/design/TECH_DESIGN.md](mai-specs/997-mail-163-reminder/design/TECH_DESIGN.md) |
+| 业务测试计划 | [mai-specs/997-mail-163-reminder/test/TEST_PLAN.md](mai-specs/997-mail-163-reminder/test/TEST_PLAN.md) |
+| 评审与冒烟 | [mai-specs/997-mail-163-reminder/review/smoke_notes.md](mai-specs/997-mail-163-reminder/review/smoke_notes.md) |
+
 ## 开发者预览
 
 DeepSeek Harness 处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**

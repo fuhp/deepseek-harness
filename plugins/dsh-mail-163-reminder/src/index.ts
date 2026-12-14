@@ -1,7 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { registerCheckMailTool } from './tool.ts'
-import { checkMail, type MailConfig } from './imap.ts'
+import { checkMail } from './imap.ts'
+import { attachReminder } from './lifecycle.ts'
 import { cleanupTasks, ensureTask, type ScheduleServiceLike } from './schedule-tasks.ts'
 
 export const name = 'mail-163-reminder'
@@ -23,41 +24,20 @@ export const Config: Schema<Config> = Schema.object({
   targetSessionId: Schema.string().description('Existing session id to deliver to; omit to let schedule create one.'),
 })
 
+interface HostContext extends Context {
+  schedule: ScheduleServiceLike
+  tools: Parameters<typeof registerCheckMailTool>[0]
+  logger?: { error?: (message: string) => void }
+}
+
 export function apply(ctx: Context, config: Config): void {
-  const schedule = (ctx as unknown as { schedule: ScheduleServiceLike }).schedule
-
-  // When disabled, still remove leftover tasks from a previous enabled run
-  // (cold start after crash has no dispose path). Feature 997 review P1-1(A).
-  if (!config.enabled) {
-    ctx.effect(() => {
-      void cleanupTasks(schedule).catch((e) => {
-        ctx.logger?.error?.(
-          `[mail-163-reminder] failed to cleanup schedule tasks while disabled: ${e instanceof Error ? e.message : String(e)}`,
-        )
-      })
-      return () => {}
-    })
-    return
-  }
-
-  const remindedUids = new Set<string>()
-  const mailCfg: MailConfig = { email: config.email, authCode: config.authCode }
-  registerCheckMailTool(ctx.tools as never, mailCfg, remindedUids)
-
-  ctx.effect(() => {
-    void ensureTask(schedule, config).catch((e) => {
-      ctx.logger?.error?.(`[mail-163-reminder] failed to ensure schedule task: ${e instanceof Error ? e.message : String(e)}`)
-    })
-    return async () => {
-      try {
-        await cleanupTasks(schedule)
-      } catch (error) {
-        // Best-effort cleanup; plugin is unloading anyway.
-        void error
-      }
-      remindedUids.clear()
-    }
-  })
+  const host = ctx as HostContext
+  // One Host process, one mailbox, one schedule title. A second process does not share UID memory.
+  attachReminder(
+    { schedule: host.schedule, effect: (run) => { host.effect(run) }, logger: host.logger },
+    config,
+    (cfg, remindedUids) => { registerCheckMailTool(host.tools, cfg, remindedUids) },
+  )
 }
 
 // Re-export for callers that want to drive a one-off check outside the schedule.

@@ -71,20 +71,24 @@ flowchart LR
 
 #### 2.1.2 数据流设计
 
-1. Profile 启动 → Loader 加载 bundle → `apply(ctx, config)`。
-2. `enabled === false` → 直接 return（不注册工具、不建任务）。
-3. `enabled === true` → `registerCheckMailTool` + `ctx.effect(ensureTask / cleanupTasks)`。
+1. Profile 启动 → Loader 加载 bundle → `apply(ctx, config)` → `attachReminder`（`src/lifecycle.ts`）。
+2. `enabled === false` → `ctx.effect` 调用 `cleanupTasks`（`schedule.catalog()` 全量）删除标题前缀任务，然后 return。不注册工具、不建任务。冷启动没有旧 fiber dispose 时仍执行这次清理。
+3. `enabled === true` → `registerCheckMailTool` + `ctx.effect(ensureTask / dispose 时 cleanupTasks)`。工具执行 `checkMail`；测试可传入 `open`，生产默认连接 `imap.163.com:993`。
 4. 到期：Schedule 向目标 Session 投递固定 `CHECK_PROMPT` → Agent 调 `check_163_mail` → IMAP SEARCH unseen → 过滤已提醒 UID → 标记并返回 JSON → Agent 按 PRD COPY 叙述。
 5. 卸载/fiber dispose → 删除标题前缀匹配的全部任务 → `remindedUids.clear()`。
 
 失败路径：IMAP/认证错误 → `status:error` + 脱敏 message；`ensureTask` 失败 → `ctx.logger.error`，不抛垮进程（对齐 NFR-02）。
+
+#### 2.1.4 单实例适用边界
+
+一个 `DSH_HOME` 上同时只运行一个已启用的本插件进程。`$DSH_HOME/storages/schedule.json` 在该 home 内共用；`cleanupTasks` 删除全部 `dsh-mail-163-reminder:` 前缀任务，`ensureTask` 只保证一个固定标题。`remindedUids` 只在该进程内存中，第二个进程不共享去重集合，重启后会再次报告当前未读。同名 active 任务不原地更新间隔或目标会话。同一 home 上的第二个 Host 不在本 Feature 范围内。
 
 #### 2.1.3 接口设计
 
 | 接口 | 说明 |
 | ---- | ---- |
 | `check_163_mail` | `defineTool`；无参数；`timeoutMs: 15000`；输出字符串 JSON |
-| `ctx.schedule.create/list/edit` | 与本仓库 `ScheduleService` 对齐：`create(ScheduleCreateRequest)`；`list({active?})→{items,...}`；`edit({id,action:'delete'}, actor?)`（actor 可选） |
+| `ctx.schedule.catalog/create/edit` | 与本仓库 `ScheduleService` 对齐：`catalog()` 返回不分页的任务目录；`create(ScheduleCreateRequest)`；`edit({id,action:'delete'})`。ensure 与 cleanup 都走 `catalog()`，不使用会分页截断的 `list` |
 | 安装 CLI | `dsh plugin --profile <name> add ./plugins/dsh-mail-163-reminder`；验证 `dsh --profile <name> --dump-config` 出现 bundle 层 |
 
 ### 2.2 配置变更
@@ -111,10 +115,10 @@ flowchart LR
 
 #### 2.3.2 运行时行为核对（FR-02～04）
 
-对照本仓库 Schedule 类型后，上游 `ScheduleServiceLike` 与 `create`/`list`/`edit` **形状兼容**当前 `packages/schedule/schedule`。实施时用真实 profile 启动验证：
+对照本仓库 Schedule 类型后，插件使用 `catalog` / `create` / `edit`。`catalog()` 不分页。实施用真实 profile 启动验证：
 
-- 启用后 catalog/list 可见固定 title 任务；
-- 卸载或 `enabled:false` 重载后前缀任务被删（注意：`enabled:false` 时 `apply` 直接 return，**不会**在同一次从 true→false 的热更新路径外自动 cleanup——Cordis 重载会 dispose 旧 fiber 触发 cleanup；纯改配置需确认 HMR/重载行为，验收以重载或卸载为准）。
+- 启用且 `targetSessionId` 指向已有会话时，`storages/schedule.json`（或 Host 当前 schedule 存储）中可见固定 title 的 `every` 任务。省略 `targetSessionId` 时目标为 `new_once`；本 fork 的 Web Host 不能创建会话，`ensureTask` 失败且任务不落盘。
+- `enabled: false` 冷启动会调用 `cleanupTasks`，删除标题前缀 `dsh-mail-163-reminder:` 的残留任务。卸载时 dispose 路径同样调用 `cleanupTasks`。
 
 #### 2.3.3 安全（FR-03 / AC-03）
 
@@ -124,7 +128,7 @@ flowchart LR
 
 ### 2.4 供评审的代码设计（for review check）
 
-以下为**拟议补丁示意**（非已合并实现）。审查重点：引擎区间、安装路径、不改变 IMAP/去重语义。
+以下对照当前已落地实现。审查重点：引擎区间、安装路径、`catalog` 清理、不改变 IMAP/去重语义。
 
 **A. `package.json` 引擎（拟议）**
 
@@ -142,17 +146,13 @@ flowchart LR
 
 审查问题：区间是否应用本机 `dsh` 实测版本收紧；peer 过宽是否可接受（个人 fork 优先可装）。
 
-**B. 任务确保 / 清理（现有实现摘要，保持）**
+**B. 任务确保 / 清理（当前实现，`src/schedule-tasks.ts`）**
 
 ```ts
-// 现有：plugins/.../src/index.ts（vendor 后路径）
-const TASK_PREFIX = 'dsh-mail-163-reminder:'
-const TASK_TITLE = `${TASK_PREFIX}163 邮件新邮件提醒`
-
-async function ensureTask(schedule: ScheduleServiceLike, cfg: Config): Promise<void> {
-  const list = await schedule.list({ active: true })
-  const existing = list.items.find((t) => t.title === TASK_TITLE)
-  if (existing) return // 已知：不更新 interval / target
+async function ensureTask(schedule: ScheduleServiceLike, cfg: EnsureTaskConfig): Promise<void> {
+  const entries = await schedule.catalog()
+  const existing = entries.find((t) => t.status === 'active' && t.title === TASK_TITLE)
+  if (existing) return // 已存在同名 active 任务时不更新 interval / target
   await schedule.create({
     title: TASK_TITLE,
     prompt: CHECK_PROMPT,
@@ -163,6 +163,8 @@ async function ensureTask(schedule: ScheduleServiceLike, cfg: Config): Promise<v
   })
 }
 ```
+
+`enabled === false` 时 `apply` 仍注册一个 effect，调用 `cleanupTasks`：`catalog()` 后对每个标题前缀为 `dsh-mail-163-reminder:` 的任务 `edit({ action: 'delete' })`。
 
 审查问题：若用户改间隔，是否接受“删任务或改 title 才能重建”；首版接受上游行为并在 README 写明。
 
@@ -188,6 +190,7 @@ export function redact(error: unknown, secrets: readonly string[]): string {
 | 重启后重复提醒未读 | 用户感知噪音 | PRD 已接受；README 说明 | 人工 |
 | `ensureTask` 不更新已有任务间隔 | 改配置不生效 | 文档：删除旧任务或改 title 后重建；可选后续增强 | README + 可选单测 |
 | 预设暴露 `check_163_mail` | 无关 Agent 调用 | BR-05：约束个人预设 | 人工检查 preset |
+| 同一 `DSH_HOME` 再起一个已启用进程 | 互相删除前缀任务，UID 不去重 | 适用边界限定单进程；文档写明 | 见 §2.1.4 |
 
 ## 4. 兼容性考量
 
@@ -196,6 +199,7 @@ export function redact(error: unknown, secrets: readonly string[]): string {
 | 本 fork DSH 0.3.x + 改引擎后的插件 | 目标兼容 | 相对上游 package.json 为 breaking（仅对本 vendor 副本） | 先改引擎再 add |
 | DSH 0.2.x | 非本 Feature 目标 | 可继续用上游原版区间 | 无 |
 | 官方默认 web/desktop profile | 不安装本插件 | 无影响 | 无 |
+| 同一 `DSH_HOME` 的第二个已启用进程 | 不适用 | 调度文件共用，UID 内存不共享 | 无 |
 
 无 Session 格式 / SCHEMA_VERSION 变更。
 
@@ -206,9 +210,9 @@ export function redact(error: unknown, secrets: readonly string[]): string {
 | T1 Vendor 源码 | FR-01 | 新增 `plugins/dsh-mail-163-reminder/**`（自上游）；gitignore `node_modules`/本地密钥 | 无 | 目录可 `npm install --legacy-peer-deps && npm run build` |
 | T2 引擎/peer 适配 | 决策引擎 | 修改该包 `package.json` | T1 | 对本机 DSH `plugin add` 不再因 engines 拒绝 |
 | T3 安装与配置文档 | FR-01/03 | 修改插件 README；可选根文档短链 | T2 | 按文档可装进个人 profile；样例无真实凭据 |
-| T4 行为冒烟 | FR-02/04, AC-02/04/05 | 无或最少测试笔记 | T3 | enabled 查收/禁用清理/错误脱敏人工记录勾选 PRD AC |
+| T4 行为验收 | FR-02/04, AC-02/04/05 | [test/TEST_PLAN.md](../test/TEST_PLAN.md)、[review/smoke_notes.md](../review/smoke_notes.md) | T3 | 周期任务落盘、会话查收结果、残留任务冷启动清理、错误恢复均有当次证据 |
 | T5（可选）禁用态 Schema | Schema 决策 | `src/index.ts` Config Schema | T1 | `enabled:false` 可不填真实邮箱仍能加载 |
 
-### 业务测试缺口（回传）
+### 业务测试
 
-AC-02 依赖真实或测试 163 邮箱与网络，不适合默认 CI。建议后续 `my-create-test-plan` 将 AC-01/03 自动化或清单化，AC-02/04/05 标为人工/可选。本阶段不派发测试 Skill。
+业务用例与结果矩阵在 [test/TEST_PLAN.md](../test/TEST_PLAN.md)。AC-02/04 保留既有 `targetSessionId` 的 Host 证据。IMAP 的新邮件、无新邮件、UID 去重、认证或断网及恢复由 `tests/imap-fake.test.mjs` 的隔离替身覆盖，不把缺真实邮箱当作唯一阻碍，也不把授权码写入仓库。`tests/apply-chain.test.mjs` 覆盖启用建任务、工具结果、dispose 清理和禁用冷启动删残留。`tests/smoke-apply.test.mjs` 仍只调用 `ensureTask` / `cleanupTasks`，不能单独充当这些 AC。真邮箱不进入默认 CI。

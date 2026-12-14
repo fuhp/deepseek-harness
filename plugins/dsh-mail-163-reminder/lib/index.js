@@ -15,9 +15,8 @@ const HOST = "imap.163.com";
 const PORT = 993;
 const TIMEOUT_MS = 15e3;
 const MAX_FETCH = 20;
-/** Connect to 163 IMAP, list unseen messages, and return those not yet reminded. */
-async function checkMail(cfg, remindedUids) {
-	const client = new ImapFlow({
+function openImap163(cfg) {
+	return new ImapFlow({
 		host: HOST,
 		port: PORT,
 		secure: true,
@@ -28,47 +27,66 @@ async function checkMail(cfg, remindedUids) {
 		logger: false,
 		socketTimeout: TIMEOUT_MS
 	});
+}
+function asRecord(value) {
+	return typeof value === "object" && value !== null ? value : void 0;
+}
+/** Read unseen mail from an already constructed mailbox client and update `remindedUids`. */
+async function readUnseen(client, remindedUids) {
+	const lock = await client.getMailboxLock("INBOX");
+	try {
+		const raw = await client.search({ seen: false });
+		const seqs = Array.isArray(raw) ? raw.filter((item) => typeof item === "number") : [];
+		if (seqs.length === 0) return { status: "no_new" };
+		const mails = [];
+		for (const seq of seqs) {
+			const msg = asRecord(await client.fetchOne(seq, {
+				uid: true,
+				envelope: true
+			}));
+			if (msg?.uid === void 0) continue;
+			const uid = String(msg.uid);
+			if (remindedUids.has(uid)) continue;
+			const env = asRecord(msg.envelope) ?? {};
+			const from0 = asRecord((Array.isArray(env.from) ? env.from : [])[0]);
+			const date = env.date;
+			mails.push({
+				uid,
+				from: typeof from0?.address === "string" ? from0.address : "",
+				subject: typeof env.subject === "string" ? env.subject : "",
+				date: date instanceof Date ? date.toISOString() : typeof date === "string" ? new Date(date).toISOString() : ""
+			});
+			if (mails.length >= MAX_FETCH) break;
+		}
+		if (mails.length === 0) return { status: "no_new" };
+		for (const mail of mails) remindedUids.add(mail.uid);
+		return {
+			status: "ok",
+			newCount: mails.length,
+			mails
+		};
+	} finally {
+		lock.release();
+	}
+}
+/**
+* Check unseen 163 mail, or a mailbox opened by `open` in tests.
+* @param cfg - mailbox login. The authorization code is redacted from errors.
+* @param remindedUids - UIDs already reported in this process.
+* @param open - defaults to imap.163.com:993. Tests supply a fake client.
+*/
+async function checkMail(cfg, remindedUids, open = openImap163) {
+	const client = open(cfg);
 	try {
 		await client.connect();
-		const lock = await client.getMailboxLock("INBOX");
-		try {
-			const seqs = await client.search({ seen: false });
-			if (!Array.isArray(seqs) || seqs.length === 0) return { status: "no_new" };
-			const mails = [];
-			for (const seq of seqs) {
-				const msg = await client.fetchOne(seq, {
-					uid: true,
-					envelope: true
-				});
-				if (!msg || msg.uid === void 0) continue;
-				const uid = String(msg.uid);
-				if (remindedUids.has(uid)) continue;
-				const env = msg.envelope ?? {};
-				mails.push({
-					uid,
-					from: env.from?.[0]?.address ?? "",
-					subject: env.subject ?? "",
-					date: env.date ? new Date(env.date).toISOString() : ""
-				});
-				if (mails.length >= MAX_FETCH) break;
-			}
-			if (mails.length === 0) return { status: "no_new" };
-			for (const m of mails) remindedUids.add(m.uid);
-			return {
-				status: "ok",
-				newCount: mails.length,
-				mails
-			};
-		} finally {
-			lock.release();
-		}
+		return await readUnseen(client, remindedUids);
 	} catch (e) {
 		return {
 			status: "error",
 			message: redact(e, [cfg.authCode, cfg.email])
 		};
 	} finally {
-		await client.logout().catch(() => {});
+		await client.logout().catch((error) => {});
 	}
 }
 // src/tool.ts
@@ -133,6 +151,42 @@ async function cleanupTasks(schedule) {
 		action: "delete"
 	}).catch((error) => {});
 }
+// src/lifecycle.ts
+/**
+* Enable or disable the reminder. `apply` delegates here so tests can run this
+* without loading Cordis tool registration.
+* Disabled cold start still deletes leftover prefix tasks.
+* @param host - schedule service and effect registration.
+* @param config - profile config.
+* @param registerTool - called only when enabled; production registers `check_163_mail`.
+*/
+function attachReminder(host, config, registerTool) {
+	if (!config.enabled) {
+		host.effect(() => {
+			cleanupTasks(host.schedule).catch((error) => {
+				host.logger?.error?.(`[mail-163-reminder] failed to cleanup schedule tasks while disabled: ${error instanceof Error ? error.message : String(error)}`);
+			});
+			return () => {};
+		});
+		return;
+	}
+	const remindedUids = /* @__PURE__ */ new Set();
+	registerTool({
+		email: config.email,
+		authCode: config.authCode
+	}, remindedUids);
+	host.effect(() => {
+		ensureTask(host.schedule, config).catch((error) => {
+			host.logger?.error?.(`[mail-163-reminder] failed to ensure schedule task: ${error instanceof Error ? error.message : String(error)}`);
+		});
+		return async () => {
+			try {
+				await cleanupTasks(host.schedule);
+			} catch (error) {}
+			remindedUids.clear();
+		};
+	});
+}
 // src/index.ts
 const name = "mail-163-reminder";
 const inject = ["tools", "schedule"];
@@ -144,32 +198,15 @@ const Config = Schema.object({
 	targetSessionId: Schema.string().description("Existing session id to deliver to; omit to let schedule create one.")
 });
 function apply(ctx, config) {
-	const schedule = ctx.schedule;
-	if (!config.enabled) {
-		ctx.effect(() => {
-			cleanupTasks(schedule).catch((e) => {
-				ctx.logger?.error?.(`[mail-163-reminder] failed to cleanup schedule tasks while disabled: ${e instanceof Error ? e.message : String(e)}`);
-			});
-			return () => {};
-		});
-		return;
-	}
-	const remindedUids = /* @__PURE__ */ new Set();
-	const mailCfg = {
-		email: config.email,
-		authCode: config.authCode
-	};
-	registerCheckMailTool(ctx.tools, mailCfg, remindedUids);
-	ctx.effect(() => {
-		ensureTask(schedule, config).catch((e) => {
-			ctx.logger?.error?.(`[mail-163-reminder] failed to ensure schedule task: ${e instanceof Error ? e.message : String(e)}`);
-		});
-		return async () => {
-			try {
-				await cleanupTasks(schedule);
-			} catch (error) {}
-			remindedUids.clear();
-		};
+	const host = ctx;
+	attachReminder({
+		schedule: host.schedule,
+		effect: (run) => {
+			host.effect(run);
+		},
+		logger: host.logger
+	}, config, (cfg, remindedUids) => {
+		registerCheckMailTool(host.tools, cfg, remindedUids);
 	});
 }
 export { Config, TASK_PREFIX, TASK_TITLE, apply, checkMail, cleanupTasks, ensureTask, inject, name, redact };

@@ -39,8 +39,24 @@
 
 上游 zip 内 `profile/cordis.patch.yml` 曾含真实邮箱与授权码；已替换为占位符。**请在 163 邮箱侧作废并轮换该授权码**（即使未提交，也曾出现在检出副本中）。
 
-## 剩余缺口
+## 2026-12-14 验收
 
-1. 配置**真实** 163 授权码与可用 `targetSessionId`（或可建 Session 的 Host），验证 AC-02 周期/手动查收与 AC-05 错误路径。
-2. 在已有前缀任务前提下验证 AC-04 冷启动清理删光（当前无落盘残留任务可观察）。
-3. 建议使用 Node `^24.22.3 || >=26.13.1`（本机 `v26.0.0` 仅警告）。
+AC-02、AC-04、AC-05 已在 `imap-info` Host 上完成，明细见 [smoke_notes.md](./smoke_notes.md)。业务用例在 [test/TEST_PLAN.md](../test/TEST_PLAN.md)。`package-lock.json` 已用公开 registry `https://registry.npmjs.org` 重新生成，不再解析到私网 Nexus。
+
+本机 Node 仍是 `v24.20.0`，低于 engines 声明的 `^24.22.3 || >=26.13.1`，启动只有警告。
+
+## 2026-12-14 补交
+
+固定提交 `87bf7328b2dd063bc4138f660bae3391f8ba1ddd`。下列命令跑在该提交之上的工作区，改动尚未提交。
+
+| 命令 | 退出码 | 观察 |
+|---|---|---|
+| `cd plugins/dsh-mail-163-reminder && npm test` | 0 | 15 pass，0 fail。含 `tests/imap-fake.test.mjs`、`tests/apply-chain.test.mjs` 与既有 schedule / redact / smoke-apply |
+| 临时目录仅复制 `package.json` 与 `package-lock.json`，`npm ci --ignore-scripts --legacy-peer-deps`，npmrc 只设 `registry=https://registry.npmjs.org` | 0 | 安装 76 个包。锁内私网 registry 解析为 0，`registry.npmjs.org` 为 91 |
+| `cd plugins/dsh-mail-163-reminder && npm run build` | 0 | `tsdown` 重写 `lib/index.js`；禁用清理字符串与 `catalog` 仍在包内 |
+
+`apply` 委托 `attachReminder`。禁用冷启动仍删除前缀任务；启用时注册工具、确保一个任务，dispose 时再清理。`checkMail` 的第三个参数只给测试注入邮箱替身，生产路径仍连接 `imap.163.com:993`。
+
+适用边界：一个 `DSH_HOME` 只运行一个已启用进程。调度存储共用，UID 去重不跨进程。同名 active 任务不原地更新间隔或目标。
+
+未覆盖：未把错误授权码再次注入正在运行的会话；未启动第二个共享 `DSH_HOME` 的 Host；未在本轮把间隔降回 60 再打模型；`tests/smoke-apply.test.mjs` 仍只测 helper，由 apply 链路测试补齐，原通过结果继续有效。真实 IMAP 证据保留，不作为唯一路径。

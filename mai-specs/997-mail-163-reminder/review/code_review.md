@@ -11,7 +11,9 @@
 
 上一轮阻断级代码问题已关闭：根 ignore 例外使 `lib/index.js` 可入库；`ensureTask` / `cleanupTasks` 改用未分页 `schedule.catalog()`，并有 &gt;100 填充任务单测。设计评审条件（冷启动清理、BR-05 文档、`engines.dsh` 0.3.x）与凭据占位仍成立。未发现新的 **P0** / 未关闭 **P1** 代码缺陷。
 
-**不宣称 PRD 验收完成**：AC-01/02/04/05 真机冒烟仍缺，阻断「结项 / 验收通过」表述，但不阻断将当前实现合入个人 fork 工作树。
+2026-12-14 补记：AC-01/02/04/05 的 Host 与 IMAP 证据已写入 [smoke_notes.md](./smoke_notes.md) 和 [test/TEST_PLAN.md](../test/TEST_PLAN.md)。`tests/smoke-apply.test.mjs` 的替身通过仍然不能单独充当这些 AC。下文「未做」表保留 2026-12-13 评审当时的状态。
+
+2026-12-14 补交状态：`apply` 委托 `attachReminder`；`tests/apply-chain.test.mjs` 覆盖启用建任务、工具结果、dispose 清理和禁用冷启动删残留；`tests/imap-fake.test.mjs` 覆盖新邮件、无新邮件、UID 去重、认证失败与断网后恢复。插件目录 `npm test` 15 pass，退出码 0；`npm run build` 退出码 0，`lib/index.js` 由该次 tsdown 生成。公开 registry 锁文件在临时目录 `npm ci` 退出码 0（私网解析 0，`registry.npmjs.org` 91）。固定提交 `87bf7328b2dd063bc4138f660bae3391f8ba1ddd`；补交改动在该提交之上的工作区。适用边界是一个 `DSH_HOME` 一个已启用进程，见技术方案 §2.1.4。V-3～V-6 的当前证据在测试计划结果矩阵，不再以「未做」作为补交结论。
 
 ## 范围与证据
 
@@ -66,6 +68,7 @@
 - **影响**：入口与源码短暂漂移；当前抽样 catalog/禁用清理字符串一致。
 - **是否阻断**：否。
 - **最小动作**：本机 `npm install --legacy-peer-deps && npm run build` 后提交生成的 `lib/`；或 CI/习惯性在改 src 后重建。
+- **2026-12-14 补交**：已执行 `npm run build`（退出码 0），当前 `lib/index.js` 来自该次构建。未提交。
 
 ### P2-2：`tools: any` 与宽 `cordis` peer（沿用）
 
@@ -84,6 +87,16 @@
 | V-6 | 错误凭据或断网 | AC-05、COPY-03 | 未做 |
 
 已执行：`npm test`（插件目录，6 pass，退出码 0）；ignore 与 catalog 静态/命令复核如上。
+
+2026-12-14 当前状态（上表是 2026-12-13 快照）：
+
+| 项 | 当前状态 | 证据 |
+|---|---|---|
+| V-3 安装与启动 | 已有 Host 证据 | [smoke_notes.md](./smoke_notes.md) AC-01 |
+| V-4 周期查收 | 已有 Host 证据；替身补新邮件 / 无新邮件 / UID | 测试计划 TC-02；`tests/imap-fake.test.mjs` |
+| V-5 禁用冷启动 | 已有 Host 证据；apply 链路复现残留删除 | 测试计划 TC-04；`tests/apply-chain.test.mjs` |
+| V-6 错误与恢复 | Host 上直接 `checkMail` 一次；替身覆盖认证与断网后恢复 | 测试计划 TC-05。未在会话里再注入错误凭据 |
+| 锁文件按锁安装 | 通过 | 临时目录 `npm ci` 退出码 0 |
 
 ## 其他建议
 

@@ -1,5 +1,37 @@
 # SDD 规格与需求工作区
 
+## 入口
+
+当前可运行的插件是 163 邮件提醒（Feature 997，包名 `dsh-mail-163-reminder`）。它按本地 profile 配置，经 IMAP `imap.163.com:993` 定时查收 163 邮箱，并由目标会话中的智能体报告新邮件。代码在 [`plugins/dsh-mail-163-reminder/`](../plugins/dsh-mail-163-reminder/)，配置字段、凭据约束和已知限制以该目录的 [README](../plugins/dsh-mail-163-reminder/README.md) 为准。需求索引见 [ROADMAP.md](ROADMAP.md)。
+
+插件要求本仓库源码启动的 DSH 0.3.x（`engines.dsh`：`>=0.3.0-0 <0.4.0`）。在仓库根目录执行：
+
+```sh
+pnpm run build:artifacts
+cd plugins/dsh-mail-163-reminder && npm install --legacy-peer-deps && npm run build && cd ../..
+DSH_HOME="$HOME/.dsh" pnpm dsh plugin --profile <profile> add "$PWD/plugins/dsh-mail-163-reminder"
+```
+
+邮箱地址和授权码只写入 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`，并把 `enabled` 设为 `true`。要让定时结果进入已有会话，同一处配置 `targetSessionId`；未配置时 Host 不创建新会话，提醒任务不会落盘。然后启动：
+
+```sh
+DSH_HOME="$HOME/.dsh" pnpm dsh --profile <profile> --no-open
+```
+
+Feature 997 的 SDD 过程文档都在 [`997-mail-163-reminder/`](997-mail-163-reminder/)：
+
+| 阶段 | 文档 |
+|---|---|
+| 需求入口 | [BRIEF.md](997-mail-163-reminder/BRIEF.md)、[context/_INDEX.md](997-mail-163-reminder/context/_INDEX.md) |
+| 产品规格 | [spec/PRD.md](997-mail-163-reminder/spec/PRD.md) |
+| 技术方案 | [design/TECH_DESIGN.md](997-mail-163-reminder/design/TECH_DESIGN.md) |
+| 设计评审 | [review/design_review.md](997-mail-163-reminder/review/design_review.md) |
+| 实施记录 | [review/implement_notes.md](997-mail-163-reminder/review/implement_notes.md) |
+| 代码评审 | [review/code_review.md](997-mail-163-reminder/review/code_review.md) |
+| 冒烟记录 | [review/smoke_notes.md](997-mail-163-reminder/review/smoke_notes.md) |
+
+998 与 999 仍只有 BRIEF 和上下文索引：[998-mai-official-site/BRIEF.md](998-mai-official-site/BRIEF.md)、[999-mai-sdd-workbench/BRIEF.md](999-mai-sdd-workbench/BRIEF.md)。
+
 本目录 `mai-specs/` 由 my-ai-infra 管理工作区规范，按 Feature 维护驱动开发、测试与验收的规格及关联记录。项目初始化或同步时写入本说明、ROADMAP 和 `_templates/`；独立调用 `my-create-feature` 时会创建本目录与需求初始文件，缺少项目契约时使用随包契约。
 
 每个需求使用 `NNN-<slug>/`，编号交由 my-create-feature 初始化脚本计算：从 999 递减，低于 000 回到 999，跳过已有目录和索引占用的编号。目录与 ID 不带 Feature- 前缀，从 `BRIEF.md` 和 `context/_INDEX.md` 开始，由 Prompt 依据输入、风险和复杂度组合 PRD、技术设计、评审、测试和实施；单独调用 Skill 只完成当前阶段。测试计划可以先于实现，所有本次承诺条件有当前通过证据后才结项。

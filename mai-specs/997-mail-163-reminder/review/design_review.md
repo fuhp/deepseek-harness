@@ -76,12 +76,13 @@
 
 ## 供评审代码设计
 
-§2.4 覆盖引擎补丁、`ensureTask` 不变量与 `redact` 要求，足以判断集成质量。片段标明「拟议/现有」，未伪称已实现。缺口：未展示 `enabled:false` 冷启动清理的拟议分支（与 P1-1 相关）；落实条件 A 时应补一小段示意或直接在实现中体现。
+§2.4 覆盖引擎补丁、`ensureTask` 不变量与 `redact` 要求，足以判断集成质量。片段标明「拟议/现有」，未伪称已实现。缺口：未展示 `enabled:false` 冷启动清理的拟议分支（与 P1-1 相关）；落实条件 A 时应补一小段示意或直接在实现中体现。2026-12-14 该分支已在 `attachReminder` 落地，技术方案 §2.1.2 与 §2.1.4 是当前行为。
 
 ## 业务测试缺口（回传编排者）
 
 - AC-02/05 依赖 163 网络与授权码，不适合作默认 CI 门禁（方案已说明）。
-- 建议后续测试计划：AC-01（安装）、AC-03（无密钥入库/脱敏样例）可清单化；AC-02/04/05 标人工；若选 P1-1(A)，为 `enabled:false` 启动增加一条针对残留任务的人工或轻量用例。
+- 2026-12-14：业务用例已写入 [test/TEST_PLAN.md](../test/TEST_PLAN.md)。P1-1(A) 已在 `src/index.ts` 落地，并在有残留前缀任务时完成 `enabled: false` 冷启动清理。当次 Host / IMAP 结果见 [smoke_notes.md](./smoke_notes.md)。`tests/smoke-apply.test.mjs` 只覆盖 `ensureTask` / `cleanupTasks` 替身。
+- 2026-12-14 补交：技术方案 §2.1.4 写明单实例边界（一个 `DSH_HOME` 一个已启用进程；调度文件共用；UID 仅进程内）。`attachReminder` 与 `checkMail` 的 `open` 替身已补 apply 链路和隔离 IMAP 测试，结果矩阵在测试计划。上文 P1 表保留评审当时的证据，不把补交前的缺口改写成当时已关闭。
 - 本 Skill 不派发 `my-create-test-plan`。
 
 ## 必须补齐 / 可延后 / 保持
@@ -97,3 +98,4 @@
 - 未在本机再次检出上游 zip 做逐文件 diff（设计阶段已抽样；实施 T1 时复核）。
 - 未实际执行 `dsh plugin add`（计划中的运行证据，非本评审缺陷）。
 - 未审查 Cordis HMR 在「仅改 config」时是否总是 dispose 旧 fiber（P1-1 用验收路径约束规避）。
+- 同一 `DSH_HOME` 的第二个已启用进程不在适用范围内（§2.1.4）。

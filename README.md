@@ -8,6 +8,61 @@ It is built on an **everything-is-a-plugin** architecture and powered by [Cordis
 
 Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
 
+## This fork
+
+This checkout is [fuhp/deepseek-harness](https://github.com/fuhp/deepseek-harness) on branch `master`. Feature specifications are under [mai-specs/](mai-specs/README.md). The feature index is [mai-specs/ROADMAP.md](mai-specs/ROADMAP.md).
+
+### 163 mail reminder (Feature 997)
+
+`dsh-mail-163-reminder` checks one 163 mailbox on a recurring schedule over IMAP (`imap.163.com:993`) and reports new mail in one existing session. Code is in [plugins/dsh-mail-163-reminder/](plugins/dsh-mail-163-reminder/). Configuration and limits stay in [plugins/dsh-mail-163-reminder/README.md](plugins/dsh-mail-163-reminder/README.md).
+
+Supported versions: branch `master`; Node.js `^24.22.3 || >=26.13.1` (root `engines`); DSH `>=0.3.0-0 <0.4.0` (plugin `engines.dsh`). This tree is DSH `0.3.0-rc.1`. Launch with `pnpm dsh` from this checkout. One enabled process per `DSH_HOME`: schedule storage is shared, and UID dedupe lives in that process only.
+
+From a clean clone, install, build, test, enable, start, and verify:
+
+```sh
+git clone https://github.com/fuhp/deepseek-harness.git
+cd deepseek-harness
+git checkout master
+pnpm install
+pnpm run build:artifacts
+cd plugins/dsh-mail-163-reminder
+npm ci --ignore-scripts --legacy-peer-deps --registry https://registry.npmjs.org
+npm test
+npm run build
+cd ../..
+DSH_HOME="$HOME/.dsh" pnpm dsh plugin --profile <profile> add "$PWD/plugins/dsh-mail-163-reminder"
+```
+
+Write the mailbox only in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`. `targetSessionId` must be an existing session. `enabled: true` turns the check on. Do not commit that file.
+
+```yaml
+- insert:
+    - id: mail-163-reminder
+      name: dsh-mail-163-reminder
+      config:
+        email: "you@163.com"
+        authCode: "your-163-authorization-code"
+        intervalSeconds: 3600
+        enabled: true
+        targetSessionId: "<existing-session-id>"
+```
+
+```sh
+DSH_HOME="$HOME/.dsh" pnpm dsh --profile <profile> --no-open
+python3 -c 'import pathlib; text=pathlib.Path.home().joinpath(".dsh/storages/schedule.json").read_text(); assert "dsh-mail-163-reminder:" in text; print("schedule task stored")'
+```
+
+`npm test` covers the fake mailbox and the apply chain without a real authorization code. Feature 997 process documents:
+
+| Stage | Path |
+| --- | --- |
+| Brief and context | [mai-specs/997-mail-163-reminder/BRIEF.md](mai-specs/997-mail-163-reminder/BRIEF.md) |
+| Product spec | [mai-specs/997-mail-163-reminder/spec/PRD.md](mai-specs/997-mail-163-reminder/spec/PRD.md) |
+| Technical design | [mai-specs/997-mail-163-reminder/design/TECH_DESIGN.md](mai-specs/997-mail-163-reminder/design/TECH_DESIGN.md) |
+| Business test plan | [mai-specs/997-mail-163-reminder/test/TEST_PLAN.md](mai-specs/997-mail-163-reminder/test/TEST_PLAN.md) |
+| Reviews and smoke | [mai-specs/997-mail-163-reminder/review/smoke_notes.md](mai-specs/997-mail-163-reminder/review/smoke_notes.md) |
+
 ## Developer preview
 
 DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
